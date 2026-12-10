@@ -1,42 +1,34 @@
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 912f294d9..667d05771 100644
+index 1eb1a9bcba..41887497a7 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -42,6 +42,7 @@ import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
- import * as Option from "effect/Option";
+@@ -61,6 +61,7 @@ import {
+ import { useLocation, useNavigate } from "@tanstack/react-router";
  import {
    ArrowLeftIcon,
 +  BookOpenIcon,
+   BugIcon,
    ChartNoAxesColumnIcon,
-   CornerLeftUpIcon,
-   FileSearchIcon,
-@@ -146,6 +147,7 @@ import {
-   buildLinkedThreadActionItems,
-   enumerateCommandPaletteItems,
-   type CommandPaletteActionItem,
-+  type CommandPaletteGroup,
-   type CommandPaletteOpenIntent,
-   type CommandPaletteSubmenuItem,
-   type CommandPaletteView,
-@@ -169,6 +171,9 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
- import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
+   CheckIcon,
+@@ -269,6 +270,9 @@ import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialog";
  import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
- import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
+ import { settingsForThisPlatform, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
+ import { primaryServerKeybindingsAtom } from "../state/server";
 +import { filterLibraryPrompts } from "./sidebar/PromptLibraryShelf.logic";
 +import { usePromptLibraryStore } from "../promptLibraryStore";
 +import { usePromptLibraryUiStore } from "../promptLibraryUiStore";
- import { searchSettings, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
- import {
-   COMMAND_PALETTE_META_ICON_CLASS,
-@@ -685,6 +690,7 @@ function OpenCommandPaletteDialog(props: {
-   readonly clearOpenIntent: () => void;
- }) {
+ import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+ import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
+ import { Button } from "./ui/button";
+@@ -430,6 +434,7 @@ function OpenCommandPaletteDialog(props: {
+   const gt = useGT();
+   const messages = useMessages();
    const navigate = useNavigate();
 +  const composerHandleRef = useComposerHandleContext();
    const pathname = useLocation({ select: (location) => location.pathname });
-   const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
-   const [query, setQuery] = useState(openIntent?.kind === "search" ? openIntent.query : "");
-@@ -715,6 +721,8 @@ function OpenCommandPaletteDialog(props: {
+   const { openChildSearch, setOpen } = props;
+   // Keyed by palette session: the intent and restored search only seed this
+@@ -496,6 +501,8 @@ function OpenCommandPaletteDialog(props: {
    const desktopLocalBootstraps = useDesktopLocalBootstraps();
    const primaryEnvironmentId = usePrimaryEnvironmentId();
    const availableSettingsSearchItems = useAvailableSettingsSearchItems();
@@ -44,12 +36,12 @@ index 912f294d9..667d05771 100644
 +  const openPromptLibraryNew = usePromptLibraryUiStore((state) => state.openNew);
    const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
      useHandleNewThread();
-   const projects = useProjects();
-@@ -2078,7 +2086,59 @@ function OpenCommandPaletteDialog(props: {
+   const paletteRouteTarget = useThreadRouteTarget();
+@@ -1834,7 +1841,59 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
--  const rootGroups = buildRootGroups({ actionItems, recentThreadItems });
+-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
 +  actionItems.push({
 +    kind: "action",
 +    value: "prompt-library:save",
@@ -100,29 +92,63 @@ index 912f294d9..667d05771 100644
 +  };
 +
 +  const rootGroups = [
-+    ...buildRootGroups({ actionItems, recentThreadItems }),
++    ...buildRootGroups({ actionItems, recentThreadItems }, messages),
 +    ...(promptLibraryGroup.items.length > 0 ? [promptLibraryGroup] : []),
 +  ];
-   const settingsSearchItems: CommandPaletteActionItem[] = searchSettings(
-     deferredQuery,
-     availableSettingsSearchItems,
+   // Every setting goes to the palette's own matcher, so settings get the same
+   // word starts and typo tolerance as threads.
+   const settingsSearchItems: CommandPaletteActionItem[] = settingsForThisPlatform(
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index a03196fc3..14d82efaf 100644
+index 86a2d04c53..78c4730f1b 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1,4 +1,6 @@
+@@ -11,6 +11,9 @@ import {
+ } from "./chat/threadContextDrag";
+ import { discardComposerDraft } from "../lib/discardComposerDraft";
  import { requestCustomSnooze } from "./CustomSnoozeDialog";
 +import { PromptLibraryEditorDialog } from "./sidebar/PromptLibraryEditorDialog";
++import { PromptLibrarySettingsDialog } from "./sidebar/PromptLibrarySettingsDialog";
 +import { PromptLibraryShelf } from "./sidebar/PromptLibraryShelf";
- import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
- import { resolveThreadCurrentPullRequestLink } from "@t3tools/shared/threadPullRequests";
  import { useAtomValue } from "@effect/atom-react";
-@@ -4593,6 +4595,8 @@ export default function Sidebar() {
+ import * as Option from "effect/Option";
+ import { Atom } from "effect/reactivity";
+@@ -3240,6 +3243,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          }
        >
-         <SidebarGroup className="ps-[calc(var(--sidebar-content-inset)+1px)] pe-[var(--sidebar-content-inset)] pb-1 pt-0 flex-1">
+         <SidebarGroup className="flex-1" role="presentation">
 +          <PromptLibraryShelf />
 +          <PromptLibraryEditorDialog />
++          <PromptLibrarySettingsDialog />
            {isSearchingThreads ? (
              threadSearchResults.length > 0 ? (
                <TooltipProvider
+diff --git a/docs/user/composer.md b/docs/user/composer.md
+index 9fc9b69ef2..1d74732c84 100644
+--- a/docs/user/composer.md
++++ b/docs/user/composer.md
+@@ -191,6 +191,25 @@ This removes the selected message and later conversation from the active thread
+ and provider history. It does not undo external actions or separate provider
+ memory. The action is available only when the provider supports rewind.
+ 
++## Prompt library
++
++On web and desktop, keep reusable prompts in the **Prompt Library** at the top of
++the sidebar. Use `＋` to save the current composer text, give it a name, and edit
++or delete it later from the expanded list. Selecting a saved prompt inserts its
++text into the current composer without removing it from the library or clearing
++what you have already typed.
++
++By default, saved prompts stay on this device and browser profile. To share them
++across clients, open **Prompt Library sync settings** (the gear next to the shelf
++title) and enter the shared API base URL plus a client token. Prompts then read
++from and write to the server; without a token the library stays local-only.
++
++You can also find prompts in the command palette (`Cmd+K` / `Ctrl+K`) under
++**Prompt Library**, or save the current prompt there with **Save current prompt
++to library**.
++
++Unlike the prompt stash below, library entries are permanent and reusable.
++
+ ## Prompt stash
+ 
+ On web and desktop, press `Cmd+S` on macOS or `Ctrl+S` on Windows and Linux to save

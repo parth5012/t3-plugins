@@ -13,7 +13,8 @@ A permanent, reusable prompt library for T3 Code. Save prompts you use again and
   - a **Prompt Library** group — type part of a name, press Enter, text lands in the composer.
   - **Save current prompt to library**.
 - Insertion is **copy-on-use**: it appends after a blank-line boundary, preserves what is already typed, and never removes the entry.
-- Entries are global across projects, stored in `localStorage` under `t3code:prompt-library:v1`. If storage is blocked, the plugin falls back to in-memory for the session and warns you.
+- By default entries are stored in `localStorage` under `t3code:prompt-library:v1`. If storage is blocked, the plugin falls back to in-memory and warns you.
+- **Shared storage:** the gear next to the shelf title opens sync settings. Enter the shared API base (e.g. `https://cron-system.vercel.app`) and a client token issued by the server. Prompts then read from and write to the shared Supabase-backed library, so every connected client sees the same data. Without a token the plugin stays local-only.
 
 This complements the built-in **Prompt Stash** (temporary, one-shot, 20-entry cap). The stash is untouched.
 
